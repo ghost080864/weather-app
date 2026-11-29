@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Weather App</title>
+<style>
+:root{--top:#1d4e89;--bot:#0b2545;--ink:#f4f8fc;--glass:rgba(255,255,255,.14);--line:rgba(255,255,255,.25)}
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:linear-gradient(var(--top),var(--bot));color:var(--ink);font-family:"Segoe UI",system-ui,sans-serif}
+main{max-width:520px;margin:0 auto;padding:1.2rem 1rem 3rem}
+form{display:flex;gap:.5rem}
+input,button{font:inherit;border-radius:12px;border:1px solid var(--line);padding:.75rem;background:var(--glass);color:var(--ink)}
+input{flex:1;min-width:0}
+input::placeholder{color:#c9d6e4}
+button{cursor:pointer;font-weight:600}
+button:focus-visible,input:focus-visible{outline:3px solid #ffd166;outline-offset:2px}
+.loc{display:block;width:100%;margin-top:.5rem}
+.now{text-align:center;margin:2rem 0 1.2rem}
+.now .icon{font-size:4.5rem;line-height:1}
+.now .temp{font-size:4rem;font-weight:300}
+.now h1{margin:.2rem 0;font-size:1.4rem;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
+.box{background:var(--glass);border-radius:14px;padding:.7rem;text-align:center}
+.box small{display:block;opacity:.8}
+h2{font-size:1rem;margin:1.5rem 0 .5rem;font-weight:600}
+.day{display:flex;align-items:center;gap:.8rem;background:var(--glass);border-radius:12px;padding:.6rem .9rem;margin-bottom:.4rem}
+.day .n{width:3.2rem;font-weight:600}
+.day .i{font-size:1.5rem}
+.day .d{flex:1;opacity:.9}
+.msg{text-align:center;padding:2rem 0;opacity:.9}
+.err{color:#ffd0c8}
+</style>
+</head>
+<body>
+<main>
+<form id="f">
+  <input id="q" placeholder="Search a city" aria-label="City name" autocomplete="off">
+  <button type="submit">Search</button>
+</form>
+<button class="loc" id="geo" type="button">Use my location</button>
+<div id="out"><p class="msg">Search a city to see the weather.</p></div>
+</main>
+
+<script>
+var CODES={0:["☀️","Clear sky"],1:["🌤️","Mostly clear"],2:["⛅","Partly cloudy"],3:["☁️","Overcast"],45:["🌫️","Fog"],48:["🌫️","Fog"],51:["🌦️","Light drizzle"],53:["🌦️","Drizzle"],55:["🌦️","Heavy drizzle"],61:["🌧️","Light rain"],63:["🌧️","Rain"],65:["🌧️","Heavy rain"],71:["🌨️","Light snow"],73:["🌨️","Snow"],75:["❄️","Heavy snow"],80:["🌦️","Rain showers"],81:["🌧️","Rain showers"],82:["⛈️","Violent showers"],95:["⛈️","Thunderstorm"],96:["⛈️","Thunderstorm with hail"],99:["⛈️","Thunderstorm with hail"]};
+var out=document.getElementById("out");
+function info(c){return CODES[c]||["🌡️","Unknown"]}
+function msg(t,err){out.textContent="";var p=document.createElement("p");p.className="msg"+(err?" err":"");p.textContent=t;out.appendChild(p)}
+function el(tag,cls,text){var e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;return e}
+
+async function byCity(name){
+  msg("Loading...");
+  try{
+    var r=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=1&name="+encodeURIComponent(name));
+    var j=await r.json();
+    if(!j.results||!j.results.length){msg("City not found. Check the spelling and try again.",true);return}
+    var p=j.results[0];
+    await forecast(p.latitude,p.longitude,p.name+(p.country?", "+p.country:""));
+    try{localStorage.setItem("lastCity",name)}catch(e){}
+  }catch(e){msg("Could not reach the weather service. Check your connection.",true)}
+}
+async function forecast(lat,lon,label){
+  try{
+    var u="https://api.open-meteo.com/v1/forecast?latitude="+lat+"&longitude="+lon+"&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto";
+    var r=await fetch(u);
+    if(!r.ok)throw new Error();
+    show(await r.json(),label);
+  }catch(e){msg("Could not load the forecast. Try again.",true)}
+}
+function show(d,label){
+  var c=d.current,w=info(c.weather_code);
+  out.textContent="";
+  var now=el("div","now");
+  now.append(el("h1","",label),el("div","icon",w[0]),el("div","temp",Math.round(c.temperature_2m)+"°C"),el("div","",w[1]));
+  var g=el("div","grid");
+  [["Feels like",Math.round(c.apparent_temperature)+"°C"],["Humidity",c.relative_humidity_2m+"%"],["Wind",Math.round(c.wind_speed_10m)+" km/h"]].forEach(function(x){
+    var b=el("div","box");b.append(el("small","",x[0]),el("b","",x[1]));g.appendChild(b);
+  });
+  out.append(now,g,el("h2","","5-day forecast"));
+  for(var i=1;i<=5&&i<d.daily.time.length;i++){
+    var day=el("div","day"),dt=new Date(d.daily.time[i]+"T00:00");
+    day.append(el("span","n",dt.toLocaleDateString("en-IN",{weekday:"short"})),el("span","i",info(d.daily.weather_code[i])[0]),el("span","d",info(d.daily.weather_code[i])[1]),el("span","",Math.round(d.daily.temperature_2m_max[i])+"° / "+Math.round(d.daily.temperature_2m_min[i])+"°"));
+    out.appendChild(day);
+  }
+}
+document.getElementById("f").onsubmit=function(e){e.preventDefault();var v=document.getElementById("q").value.trim();if(v)byCity(v)};
+document.getElementById("geo").onclick=function(){
+  if(!navigator.geolocation){msg("Location is not supported in this browser.",true);return}
+  msg("Finding your location...");
+  navigator.geolocation.getCurrentPosition(function(p){forecast(p.coords.latitude,p.coords.longitude,"Your location")},function(){msg("Location access was denied. Search for a city instead.",true)});
+};
+try{var last=localStorage.getItem("lastCity");if(last){document.getElementById("q").value=last;byCity(last)}}catch(e){}
+</script>
+</body>
+</html>
